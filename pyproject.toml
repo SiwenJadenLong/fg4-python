@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fg4"
+version = "0.1.0"
+description = "Python driver for the FG-4 fluxgate magnetometer via an external RP2040 counter MCU over I2C."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Navya Lella" },
+]
+keywords = ["fg-4", "fluxgate", "magnetometer", "sensor", "i2c", "rp2040", "hardware"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: System :: Hardware",
+    "Topic :: System :: Hardware :: Hardware Drivers",
+]
+dependencies = [
+    "adafruit-blinka>=8.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7",
+    "ruff",
+    "mypy",
+]
+
+[project.urls]
+Homepage = "https://github.com/navya-lella/fg4-python"
+Issues = "https://github.com/navya-lella/fg4-python/issues"
+Source = "https://github.com/navya-lella/fg4-python"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fg4"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
