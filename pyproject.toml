@@ -4,15 +4,15 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fg4"
-version = "0.1.0"
-description = "Python driver for the FG-4 fluxgate magnetometer via an external RP2040 counter MCU over I2C."
+version = "0.2.0"
+description = "Python driver for the FG-4 fluxgate magnetometer, reading X/Y/Z directly via the Raspberry Pi 5 RP1 PIO state machines (PIOlib)."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 authors = [
     { name = "Navya Lella" },
 ]
-keywords = ["fg-4", "fluxgate", "magnetometer", "sensor", "i2c", "rp2040", "hardware"]
+keywords = ["fg-4", "fluxgate", "magnetometer", "sensor", "raspberry-pi", "rp1", "pio", "piolib", "hardware"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -28,9 +28,7 @@ classifiers = [
     "Topic :: System :: Hardware",
     "Topic :: System :: Hardware :: Hardware Drivers",
 ]
-dependencies = [
-    "adafruit-blinka>=8.0",
-]
+dependencies = []  # libpiolib.so is loaded via ctypes at runtime on the Pi.
 
 [project.optional-dependencies]
 dev = [
@@ -46,6 +44,9 @@ Source = "https://github.com/navya-lella/fg4-python"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fg4"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/fg4/pio_capture.pio" = "fg4/pio_capture.pio"
 
 [tool.ruff]
 line-length = 100

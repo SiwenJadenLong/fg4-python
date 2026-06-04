@@ -1,25 +1,27 @@
 # fg4
 
-Python driver for the **FG-4 three-axis fluxgate magnetometer**. The FG-4 outputs each axis as a 50-120 kHz square wave whose period encodes the magnetic field (about 2 nT per Hz). This library reads the sensor *indirectly* via an external **RP2040 counter MCU** that does the period capture in hardware (PIO state machines) and exposes the counts as I²C registers. The library is the I²C master that reads those registers, converts counts -> Hz -> nT, and exposes a clean public API.
+Python driver for the **FG-4 three-axis fluxgate magnetometer**, running directly on a **Raspberry Pi 5**. Each FG-4 axis outputs a 50-120 kHz square wave whose period encodes the magnetic field at 2 nT/Hz across ±70 µT. We read all three axes with three of the four PIO state machines in the Pi 5's RP1 SoC — **no external MCU required**.
 
-## Hardware required
+## Hardware
 
-- **FG-4** fluxgate magnetometer (Bartington/equivalent), 5 V supply
-- **RP2040** board running the matching counter firmware ([navya-lella/fg4-rp2040-firmware](https://github.com/navya-lella/fg4-rp2040-firmware) - link placeholder, repo not yet published)
-- 3.3 V <-> 5 V **level shifter** between the FG-4 outputs and the RP2040 inputs
-- A Linux SBC with I²C (Raspberry Pi 5 is the reference target, but any Blinka-supported board should work)
+- FG-4 fluxgate magnetometer, 5 V supply
+- BSS138 level shifter (5 V → 3.3 V) between FG-4 outputs and Pi GPIO
+- Raspberry Pi 5 running Pi OS Bookworm (kernel 6.6+)
+- [`raspberrypi/piolib`](https://github.com/raspberrypi/piolib) built and installed on the Pi (`libpiolib.so` in the standard library path)
 
-## Why an RP2040
+## Pin assignments (BCM)
 
-The FG-4 axes are square waves up to 120 kHz, and the magnetic field is encoded in the *period*, not the amplitude. Linux GPIO polling can't time those edges reliably under load - jitter from scheduler latency dominates the signal. The FG-4 datasheet (V1.1, pp.2-4) explicitly recommends an external hardware counter. The RP2040's PIO state machines are perfect for this: they count a reference clock between two rising edges with sub-microsecond determinism, then the Pi reads the counts over I²C at whatever pace it wants.
+| Axis | GPIO |
+| ---- | ---- |
+| X    | 17   |
+| Y    | 27   |
+| Z    | 22   |
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the full signal path and PIO program.
 
 ## Install
 
-```bash
-pip install fg4
-```
-
-Not yet on PyPI. Install from source:
+Not yet on PyPI. From source:
 
 ```bash
 git clone https://github.com/navya-lella/fg4-python.git
@@ -27,26 +29,40 @@ cd fg4-python
 pip install -e ".[dev]"
 ```
 
-## Quick start
+## Quick start (on a Pi 5)
 
 ```python
-import board, busio
 from fg4 import FG4Sensor
 
-i2c = busio.I2C(board.SCL, board.SDA)
-sensor = FG4Sensor(i2c)
+sensor = FG4Sensor()  # claims 3 RP1 PIO state machines on GPIO 17/27/22
 reading = sensor.read()
 print(reading.x_nT, reading.y_nT, reading.z_nT)
 ```
 
+## Testing without hardware
+
+The driver supports a `mock=True` mode that bypasses PIOlib entirely and lets tests feed synthetic period counts:
+
+```python
+from fg4 import FG4Sensor, SM_X
+
+sensor = FG4Sensor(mock=True, ref_clk_hz=125_000_000)
+sensor._inject_mock_period(SM_X, 1_250)  # 100 kHz
+print(sensor.read().x_nT)  # 200_000.0
+```
+
+Run the suite:
+
+```bash
+pytest -q
+```
+
 ## API
 
-Public surface (see [`PROTOCOL.md`](PROTOCOL.md) for the I²C register map):
-
-- `FG4Sensor(i2c, address=0x42, *, sensitivity_nT_per_hz=2.0)`
-- `FG4Sensor.read() -> Reading` - returns `(x_nT, y_nT, z_nT, temp_c, timestamp)`
-- `FG4Sensor.read_raw() -> RawReading` - raw period counts + status byte
-- `FG4Sensor.set_offsets(x, y, z)` - per-axis Hz offsets for zero-field calibration
+- `FG4Sensor(pin_x=17, pin_y=27, pin_z=22, ref_clk_hz=125_000_000, *, sensitivity_nT_per_hz=2.0, mock=False)`
+- `FG4Sensor.read() -> Reading` — `(x_nT, y_nT, z_nT, temp_c, timestamp)`
+- `FG4Sensor.read_raw() -> RawReading` — raw period counts per axis
+- `FG4Sensor.set_offsets(x, y, z)` — per-axis Hz offsets for zero-field calibration
 - Pure math in `fg4.calibration`: `period_counts_to_hz`, `hz_to_nT`, `period_counts_to_nT`, `validate_field_nT`
 
 ## License
@@ -55,4 +71,4 @@ MIT. See [`LICENSE`](LICENSE).
 
 ## Status
 
-**Alpha, v0.1.0.** The I²C register map (see `PROTOCOL.md`) is **v0.1.0 and subject to change** before v1.0 - the contract is being finalized in lockstep with the RP2040 firmware. The I²C transport layer is currently stubbed; calibration math is complete and tested.
+Alpha, v0.2.0. PIO program is written; PIOlib ctypes wrapper is in place but the exact symbol bindings need bring-up confirmation against the installed `libpiolib.so` on the Pi.

@@ -1,0 +1,65 @@
+;
+; pio_capture.pio - FG-4 reciprocal period counter for RP1 PIO.
+;
+; One instance of this program runs on each of three RP1 PIO state machines,
+; one per axis (X=GPIO17, Y=GPIO27, Z=GPIO22). Each SM is bound to its own
+; input pin via `sm_config_set_in_pins(pin)`.
+;
+; Algorithm (reciprocal period counter):
+;   - Wait for a rising edge on the input pin (the "start" edge of a period).
+;   - Load X with INT32_MAX (0x7FFFFFFF) -- our countdown register.
+;   - Each ref-clock tick: decrement X by 1.
+;   - On the NEXT rising edge: push X to RX FIFO and loop.
+;
+; The host reads X from the FIFO and computes:
+;     period_counts = INT32_MAX - X
+; which is the count of ref-clock cycles elapsed between two consecutive
+; rising edges -- i.e. the period of the FG-4 square wave, in ref-clock
+; ticks. Host then converts: hz = ref_clk_hz / period_counts.
+;
+; At a 125 MHz PIO clock and a 50-120 kHz FG-4 output, period_counts is
+; roughly 1000-2500, well inside u32. INT32_MAX gives ~17 s of headroom
+; before the counter would underflow, which is far longer than any real
+; FG-4 period.
+;
+; The `jmp pin` opcode (RP2040-style) jumps when the SM's configured JMP
+; pin is high; we configure it via `sm_config_set_jmp_pin(pin)` to be the
+; same input pin. The combination `wait 1 pin 0` (edge sync) followed by
+; the countdown loop measures rising-edge-to-rising-edge period.
+;
+
+.program pio_capture
+
+    ; Sync to a rising edge (so we start counting at a well-defined moment).
+    wait 0 pin 0           ; wait for pin low (debounce / phase sync)
+    wait 1 pin 0           ; wait for rising edge
+
+start_period:
+    mov x, !null           ; X <- 0xFFFFFFFF (all ones); we'll treat as countdown
+                           ; (host subtracts from INT32_MAX-ish value)
+count_down:
+    jmp x-- check_edge     ; X = X - 1, jump if X != 0
+check_edge:
+    jmp pin edge_seen      ; if input pin is high, possibly a rising edge
+    jmp count_down         ; else keep counting
+
+edge_seen:
+    ; We saw the pin high. Push the countdown to FIFO and restart.
+    in x, 32               ; shift X into ISR (32 bits)
+    push noblock           ; push ISR to RX FIFO (non-blocking; latest wins)
+
+    ; Wait for the pin to go low again before re-arming, so we measure
+    ; rising-edge-to-rising-edge (one full period), not edge-to-any-high.
+    wait 0 pin 0
+    wait 1 pin 0
+    jmp start_period
+
+;
+; Host-side notes:
+;   - Configure each SM with sm_config_set_in_pins(pin) AND
+;     sm_config_set_jmp_pin(pin) bound to the axis's GPIO.
+;   - Set the SM clock divider so the PIO runs at the desired ref_clk_hz
+;     (default 125 MHz = sysclk; divider = 1.0).
+;   - To convert FIFO word `w` to period counts:
+;         period_counts = 0xFFFFFFFF - w
+;     (then feed to fg4.calibration.period_counts_to_hz).

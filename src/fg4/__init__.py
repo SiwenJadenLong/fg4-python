@@ -1,4 +1,4 @@
-"""fg4 - Python driver for the FG-4 fluxgate magnetometer (via RP2040 over I2C)."""
+"""fg4 - Python driver for the FG-4 fluxgate magnetometer (Pi 5 RP1 PIO)."""
 
 from fg4.calibration import (
     MAX_FIELD_NT,
@@ -14,18 +14,29 @@ from fg4.exceptions import (
     FG4ChannelError,
     FG4Error,
     FG4NotReady,
-    FG4ProtocolMismatch,
 )
-from fg4.registers import PROTOCOL_VERSION
+from fg4.registers import (
+    DEFAULT_PIN_X,
+    DEFAULT_PIN_Y,
+    DEFAULT_PIN_Z,
+    DEFAULT_REF_CLK_HZ,
+    PROTOCOL_VERSION,
+    SM_X,
+    SM_Y,
+    SM_Z,
+)
 from fg4.sensor import FG4Sensor, RawReading, Reading
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
+    "DEFAULT_PIN_X",
+    "DEFAULT_PIN_Y",
+    "DEFAULT_PIN_Z",
+    "DEFAULT_REF_CLK_HZ",
     "FG4ChannelError",
     "FG4Error",
     "FG4NotReady",
-    "FG4ProtocolMismatch",
     "FG4Sensor",
     "MAX_FIELD_NT",
     "MAX_FREQ_HZ",
@@ -34,6 +45,9 @@ __all__ = [
     "RawReading",
     "Reading",
     "SENSITIVITY_NT_PER_HZ",
+    "SM_X",
+    "SM_Y",
+    "SM_Z",
     "__version__",
     "hz_to_nT",
     "period_counts_to_hz",

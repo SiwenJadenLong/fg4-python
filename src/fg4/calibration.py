@@ -32,15 +32,19 @@ MAX_FIELD_NT: int = 70_000
 
 
 def period_counts_to_hz(period_counts: int, ref_clk_hz: int) -> float:
-    """Convert RP2040 reference-clock counts in one FG-4 period into hertz.
+    """Convert PIO reference-clock counts in one FG-4 period into hertz.
+
+    The counts come from the RP1 PIO ``pio_capture`` program, which
+    counts ref-clock ticks between consecutive rising edges of the
+    FG-4 square-wave output.
 
     Parameters
     ----------
     period_counts:
-        Number of reference-clock ticks the RP2040 counted between two
+        Number of reference-clock ticks the PIO counted between two
         consecutive rising edges of the FG-4 output. Must be > 0.
     ref_clk_hz:
-        Reference clock frequency the RP2040 used, in hertz. Must be > 0.
+        Reference clock frequency the PIO used, in hertz. Must be > 0.
 
     Returns
     -------
@@ -51,13 +55,13 @@ def period_counts_to_hz(period_counts: int, ref_clk_hz: int) -> float:
     ------
     FG4Error
         If either argument is zero or negative (a zero `period_counts` means
-        the RP2040 hasn't seen any edges yet, which is a not-ready condition,
+        the PIO hasn't seen any edges yet, which is a not-ready condition,
         not a real measurement).
     """
     if period_counts <= 0:
         raise FG4Error(
             f"period_counts must be > 0, got {period_counts!r} "
-            "(zero usually means the RP2040 has not seen any edges yet)"
+            "(zero usually means the PIO has not seen any edges yet)"
         )
     if ref_clk_hz <= 0:
         raise FG4Error(f"ref_clk_hz must be > 0, got {ref_clk_hz!r}")
