@@ -1,4 +1,12 @@
-"""fg4 - Python driver for the FG-4 fluxgate magnetometer (Pi 5 RP1 PIO)."""
+"""fg4 - Python driver for the FG-4 fluxgate magnetometer.
+
+Architecture: a small C worker (c_worker/fg4_capture) owns the RP1 PIO
+state machines on the Pi 5 and streams period counts on stdout.
+FG4Sensor spawns that worker as a subprocess and exposes a clean
+Python read() API. See c_worker/README.md for the design rationale
+(short version: PIOlib's API is mostly `static inline` in headers,
+not exported symbols, so ctypes can't call it).
+"""
 
 from fg4.calibration import (
     MAX_FIELD_NT,
