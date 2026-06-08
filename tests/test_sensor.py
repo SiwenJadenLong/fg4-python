@@ -1,9 +1,9 @@
-"""Unit tests for fg4.sensor in mock mode (PIOlib FIFO injection path).
+"""Unit tests for fg4.sensor.
 
-These tests exercise the host-side conversion path (FIFO word -> period
-counts -> Hz -> nT) without touching real RP1 PIO hardware. On a Pi 5
-with libpiolib built with ``-DPIO_MOCK=1``, the same logic is reachable
-through ``pio_loader.inject_fifo_word`` but we don't require that here.
+These run on any host (macOS, CI, Pi) without /dev/pio0 or libpio.so —
+mock mode bypasses the subprocess entirely and lets us inject synthetic
+period counts directly. Real-mode (subprocess) coverage is a separate
+on-Pi smoke test (see c_worker/README.md + the runbook).
 """
 
 from __future__ import annotations
@@ -21,7 +21,10 @@ from fg4.exceptions import FG4ChannelError, FG4NotReady
 def test_mock_mode_construction_skips_pio(make_sensor):
     sensor = make_sensor()
     assert sensor is not None
-    # Mock mode must not have allocated a PIO handle.
+    # Mock mode must not have spawned a subprocess.
+    assert sensor._proc is None
+    assert sensor._reader_thread is None
+    # Back-compat sentinel — used to verify mock-mode path.
     assert sensor._pio_handle is None
 
 
@@ -36,8 +39,6 @@ def test_custom_pin_assignments():
 
 
 def test_inject_requires_mock_mode():
-    # We can't construct a non-mock sensor here (no libpiolib on this host),
-    # but we can still assert the guard exists on the method itself.
     sensor = FG4Sensor(mock=True)
     sensor._mock = False  # force the guard branch
     with pytest.raises(RuntimeError):
@@ -50,20 +51,18 @@ def test_inject_requires_mock_mode():
 
 
 @pytest.mark.parametrize(
-    # freq_hz spans the FG-4 50-120 kHz range. At ref_clk_hz=125 MHz the
-    # corresponding period counts are 125e6 / freq.
     "freq_hz",
     [50_000, 65_000, 80_000, 100_000, 120_000],
 )
 def test_read_converts_known_frequencies(make_sensor, freq_hz):
     ref_clk_hz = 125_000_000
-    period = ref_clk_hz // freq_hz  # integer truncation matches the PIO word
+    period = ref_clk_hz // freq_hz
     sensor = make_sensor(ref_clk_hz=ref_clk_hz)
     for sm in (SM_X, SM_Y, SM_Z):
         sensor._inject_mock_period(sm, period)
 
     r = sensor.read()
-    expected_nT = 2.0 * (ref_clk_hz / period)  # 2 nT/Hz sensitivity
+    expected_nT = 2.0 * (ref_clk_hz / period)
     assert r.x_nT == pytest.approx(expected_nT)
     assert r.y_nT == pytest.approx(expected_nT)
     assert r.z_nT == pytest.approx(expected_nT)
@@ -74,22 +73,31 @@ def test_read_converts_known_frequencies(make_sensor, freq_hz):
 def test_read_per_axis_independent(make_sensor):
     """Each SM's FIFO is read independently and feeds its own axis."""
     sensor = make_sensor(ref_clk_hz=125_000_000)
-    # 100 kHz, 50 kHz, 125 kHz respectively.
-    sensor._inject_mock_period(SM_X, 1_250)
-    sensor._inject_mock_period(SM_Y, 2_500)
-    sensor._inject_mock_period(SM_Z, 1_000)
+    sensor._inject_mock_period(SM_X, 1_250)   # 100 kHz
+    sensor._inject_mock_period(SM_Y, 2_500)   # 50 kHz
+    sensor._inject_mock_period(SM_Z, 1_000)   # 125 kHz
 
     r = sensor.read()
-    assert r.x_nT == pytest.approx(200_000.0)  # 100 kHz * 2 nT/Hz
-    assert r.y_nT == pytest.approx(100_000.0)  # 50 kHz * 2 nT/Hz
-    assert r.z_nT == pytest.approx(250_000.0)  # 125 kHz * 2 nT/Hz
+    assert r.x_nT == pytest.approx(200_000.0)
+    assert r.y_nT == pytest.approx(100_000.0)
+    assert r.z_nT == pytest.approx(250_000.0)
 
 
-def test_read_raises_not_ready_when_fifo_empty(make_sensor):
-    # Default mock fifo is zero on every axis -- means "no edge captured yet".
+def test_read_raises_not_ready_when_no_axis_seen_yet(make_sensor):
     sensor = make_sensor()
     with pytest.raises(FG4NotReady):
         sensor.read()
+
+
+def test_read_raises_not_ready_when_partial(make_sensor):
+    """Only some axes have data — should still NotReady, listing the missing ones."""
+    sensor = make_sensor()
+    sensor._inject_mock_period(SM_X, 1_250)
+    # Y and Z still None
+    with pytest.raises(FG4NotReady) as excinfo:
+        sensor.read()
+    assert "y" in str(excinfo.value)
+    assert "z" in str(excinfo.value)
 
 
 def test_read_raises_channel_error_on_saturated_counter(make_sensor):
@@ -117,9 +125,8 @@ def test_offsets_default_to_zero(make_sensor):
 
 def test_offsets_applied_per_axis(make_sensor):
     sensor = make_sensor(ref_clk_hz=125_000_000)
-    # All axes at 100 kHz -> 200 000 nT without offset.
     for sm in (SM_X, SM_Y, SM_Z):
-        sensor._inject_mock_period(sm, 1_250)
+        sensor._inject_mock_period(sm, 1_250)  # 100 kHz
     sensor.set_offsets(100_000.0, 100_000.0, 100_000.0)
     r = sensor.read()
     assert r.x_nT == pytest.approx(0.0)
@@ -146,12 +153,13 @@ def test_read_raw_returns_period_counts(make_sensor):
 
 
 # ----------------------------------------------------------------------
-# pio_loader: import-time safety (must not dlopen on macOS).
+# Subprocess (real-mode) — error path only; full path is on-Pi smoke test.
 # ----------------------------------------------------------------------
 
 
-def test_pio_loader_import_does_not_dlopen():
-    """Importing fg4.pio_loader must not load libpiolib (so macOS/CI works)."""
-    import fg4.pio_loader  # must not raise
-
-    assert hasattr(fg4.pio_loader, "load_pio_program")
+def test_real_mode_start_raises_when_binary_missing():
+    """start() must raise FG4Error (not FileNotFoundError) when binary missing."""
+    from fg4.exceptions import FG4Error
+    sensor = FG4Sensor(mock=False, subprocess_path="/nonexistent/fg4_capture_DNE")
+    with pytest.raises(FG4Error):
+        sensor.start()
