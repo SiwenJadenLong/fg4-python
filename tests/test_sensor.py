@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from fg4 import FG4Sensor, SM_X, SM_Y, SM_Z
+from fg4 import SM_X, SM_Y, SM_Z, FG4Sensor
 from fg4.exceptions import FG4ChannelError, FG4NotReady
-
 
 # ----------------------------------------------------------------------
 # Construction.
