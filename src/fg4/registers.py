@@ -29,7 +29,7 @@ AXIS_LABELS = ("x", "y", "z")
 # Default reference clock for the PIO state machine, in Hz. The RP1 PIO
 # block can run up to ~200 MHz; 125 MHz matches the RP2040 sysclk and
 # gives ~1000-2500 counts per FG-4 period at 50-120 kHz.
-DEFAULT_REF_CLK_HZ = 125_000_000
+DEFAULT_REF_CLK_HZ = 100_000_000  # RP1 PIO clk_sys=200MHz, pio_capture = 2 PIO cyc/count
 
 # Depth of each SM's RX FIFO in 32-bit words. RP1/RP2040 PIO spec.
 FIFO_DEPTH_WORDS = 4
